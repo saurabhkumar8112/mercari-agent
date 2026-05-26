@@ -75,13 +75,40 @@ Playwright + Chromium is heavy, so:
 
 ## Setup
 
+Python 3.10+ required.
+
+**1. Install Python dependencies**
+
 ```bash
 pip install -r requirements.txt
-python -m playwright install chromium
-export OPENAI_API_KEY=sk-...
 ```
 
-Python 3.10+.
+**2. Install the Chromium browser binary** *(required — this is not optional)*
+
+The scraper drives a real browser via Playwright. The `playwright` Python
+package on PyPI only ships the SDK; the actual Chromium binary (~170MB)
+is fetched separately, one time:
+
+```bash
+python -m playwright install chromium
+```
+
+Works on macOS, Linux, and Windows. On Linux you may also need system
+libs (one extra command, requires sudo):
+
+```bash
+python -m playwright install-deps chromium
+```
+
+If you skip this step the agent will detect it on first run and print
+the exact command to run — but you'll save a round-trip by doing it now.
+
+**3. Set your OpenAI API key**
+
+```bash
+export OPENAI_API_KEY=sk-...        # macOS / Linux
+setx  OPENAI_API_KEY "sk-..."       # Windows (new shell)
+```
 
 ## Usage
 

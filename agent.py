@@ -15,7 +15,7 @@ from openai import (
     RateLimitError,
 )
 
-from scraper import search_mercari
+from scraper import ChromiumNotInstalledError, search_mercari
 
 log = logging.getLogger("agent")
 
@@ -135,6 +135,8 @@ def _dispatch_tool(name: str, raw_args: str) -> dict[str, Any]:
         return {"error": err}
     try:
         return search_mercari(**args)
+    except ChromiumNotInstalledError:
+        raise  # bubble to run(); we want to print the hint and exit, not feed it back to the model
     except Exception as e:
         log.exception("scraper raised")
         return {"error": f"scraper failed: {type(e).__name__}: {e}"}
@@ -171,4 +173,8 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s %(name)s | %(message)s",
     )
     req = " ".join(sys.argv[1:]) or input("What do you want to buy on Mercari Japan? ").strip()
-    print(run(req))
+    try:
+        print(run(req))
+    except ChromiumNotInstalledError as e:
+        print(f"\nSetup error: {e}\n", file=sys.stderr)
+        sys.exit(2)

@@ -3,7 +3,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from playwright.async_api import TimeoutError as PWTimeout
+from playwright.async_api import Error as PWError, TimeoutError as PWTimeout
 
 import scraper
 
@@ -108,6 +108,49 @@ def test_search_async_surfaces_navigation_failure_as_warning(monkeypatch: pytest
     out = asyncio.run(scraper.search_mercari_async("anything"))
     assert out["items"] == [] and out["count"] == 0
     assert out["warning"] and "TimeoutError" in out["warning"]
+
+
+class _FakePlaywright:
+    """Stand-in for `async_playwright()` context that fails at launch with a
+    Playwright Error mimicking the real 'browser not installed' message."""
+    def __init__(self, launch_error: Exception):
+        self._err = launch_error
+        self.chromium = MagicMock()
+        self.chromium.launch = AsyncMock(side_effect=launch_error)
+
+    async def __aenter__(self): return self
+    async def __aexit__(self, *_): return False
+
+
+def test_browser_context_raises_friendly_error_when_chromium_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    err = PWError(
+        "Executable doesn't exist at /home/x/.cache/ms-playwright/chromium-1234/chrome-linux/chrome"
+    )
+    monkeypatch.setattr(scraper, "async_playwright", lambda: _FakePlaywright(err))
+
+    async def go():
+        async with scraper._browser_context():
+            pass
+
+    with pytest.raises(scraper.ChromiumNotInstalledError) as exc:
+        asyncio.run(go())
+    assert "playwright install chromium" in str(exc.value)
+
+
+def test_browser_context_propagates_unrelated_playwright_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    err = PWError("some other unrelated launch failure")
+    monkeypatch.setattr(scraper, "async_playwright", lambda: _FakePlaywright(err))
+
+    async def go():
+        async with scraper._browser_context():
+            pass
+
+    with pytest.raises(PWError):
+        asyncio.run(go())
 
 
 def test_search_async_caps_limit_to_max() -> None:

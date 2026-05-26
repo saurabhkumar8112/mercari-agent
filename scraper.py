@@ -2,12 +2,14 @@
 import asyncio
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from typing import Any, Awaitable, Callable, TypeVar
 from urllib.parse import quote_plus
 
 from playwright.async_api import (
     BrowserContext,
+    Error as PWError,
     Route,
     TimeoutError as PWTimeout,
     async_playwright,
@@ -54,18 +56,39 @@ async def _block_heavy(route: Route) -> None:
         await route.continue_()
 
 
+class ChromiumNotInstalledError(RuntimeError):
+    """Raised when Playwright is installed but the Chromium binary is missing."""
+
+
+def _missing_chromium_hint() -> str:
+    py = os.path.basename(sys.executable) or "python"
+    return (
+        "Chromium browser is not installed for Playwright.\n"
+        "Playwright's Python package ships only the SDK; the browser binary "
+        "must be fetched separately (one-time, ~170MB).\n\n"
+        f"Run:    {py} -m playwright install chromium\n\n"
+        "On Linux you may additionally need system libs:\n"
+        f"        {py} -m playwright install-deps chromium"
+    )
+
+
 @asynccontextmanager
 async def _browser_context():
     async with async_playwright() as p:
-        if HEADED:
-            # System Chrome for the headed demo; the bundled headless-shell
-            # cannot run with a visible window.
-            browser = await p.chromium.launch(
-                headless=False, channel="chrome",
-                slow_mo=SLOW_MO_MS, args=_BROWSER_ARGS,
-            )
-        else:
-            browser = await p.chromium.launch(headless=True, args=_BROWSER_ARGS)
+        try:
+            if HEADED:
+                # System Chrome for the headed demo; the bundled headless-shell
+                # cannot run with a visible window.
+                browser = await p.chromium.launch(
+                    headless=False, channel="chrome",
+                    slow_mo=SLOW_MO_MS, args=_BROWSER_ARGS,
+                )
+            else:
+                browser = await p.chromium.launch(headless=True, args=_BROWSER_ARGS)
+        except PWError as e:
+            if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+                raise ChromiumNotInstalledError(_missing_chromium_hint()) from e
+            raise
         try:
             ctx = await browser.new_context(user_agent=UA, viewport={"width": 1280, "height": 800})
             if not HEADED:
